@@ -4,15 +4,16 @@ import CollectorCore
 import ScriptingBridge
 
 @objc private protocol ChromeTab {
-    @objc optional var URL: String { get }
-    @objc optional var title: String { get }
+    @objc optional var URL: String? { get }
+    @objc optional var title: String? { get }
 }
 @objc private protocol ChromeWindow {
+    @objc optional func id() -> Any?
     @objc optional var activeTab: ChromeTab { get }
-    @objc optional var mode: String { get }
+    @objc optional var mode: String? { get }
 }
 @objc private protocol ChromeApplication {
-    @objc optional func windows() -> [ChromeWindow]
+    @objc optional func windows() -> SBElementArray
 }
 extension SBObject: ChromeTab, ChromeWindow {}
 extension SBApplication: ChromeApplication {}
@@ -33,11 +34,11 @@ final class Frontmost {
     func read() -> [String: String]? {
         guard let app = NSWorkspace.shared.frontmostApplication, !app.isTerminated else { return nil }
         let name = app.localizedName ?? app.bundleIdentifier ?? ""
-        let title = windowTitle(of: app)
+        // A browser's Accessibility title could belong to a private window, so it is not read.
         guard let bundle = app.bundleIdentifier, Self.chromeFamily.contains(bundle) else {
-            return WindowData.app(name, title: title)
+            return WindowData.app(name, title: windowTitle(of: app))
         }
-        return WindowData.browser(name, windowTitle: title, tab: chromeTab(app, bundle: bundle))
+        return WindowData.browser(name, tab: chromeTab(app, bundle: bundle))
     }
 
     private func windowTitle(of app: NSRunningApplication) -> String {
@@ -62,11 +63,17 @@ final class Frontmost {
         // Addressing the process, not the bundle, cannot relaunch a browser that just quit.
         guard let browser = SBApplication(processIdentifier: app.processIdentifier) else { return .unknown }
         browser.timeout = Int(Self.replyLimit * 60)  // in ticks
-        guard let window = (browser as ChromeApplication).windows?().first,
-              let mode = window.mode, !mode.isEmpty else { return .unknown }
+        // "Window 1" is looked up anew on every request and may be another window by
+        // then. Everything is therefore read through the id of one window.
+        guard let windows = (browser as ChromeApplication).windows?(),
+              let front = windows.firstObject as? SBObject,
+              let id = (front as ChromeWindow).id?(),
+              let window = windows.object(withID: id) as? SBObject else { return .unknown }
+        let pinned = window as ChromeWindow
+        guard let mode = pinned.mode ?? nil, !mode.isEmpty else { return .unknown }
         if mode == "incognito" { return .privateWindow }
-        guard let tab = window.activeTab else { return .unknown }
-        return .page(title: tab.title ?? "", url: tab.URL)
+        guard let tab = pinned.activeTab, let title = tab.title ?? nil, let url = tab.URL ?? nil else { return .unknown }
+        return .page(title: title, url: url)
     }
 
     /// The first request for a browser shows the system's question. It runs in

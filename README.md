@@ -22,9 +22,9 @@ The build needs Rust, Xcode and a checkout of aw-server-rust. Set `ACTIVITYD_SER
 Then allow **Activity Collector** in System Settings:
 
 - **Accessibility** for window titles. macOS 27 lists it under Privacy & Security, Device Control and Data Access. Until then only app names are recorded.
-- **Automation, Google Chrome** for the page address in window records. macOS asks the first time Chrome is in front.
+- **Automation, Google Chrome** for the page title and address in window records. macOS asks the first time Chrome is in front.
 
-`install.sh` takes the computer name to record under. It is fixed at installation, because ActivityWatch starts new buckets whenever the network name of the Mac changes.
+`install.sh` takes the computer name to record under as an optional argument. Without one it keeps the name of the installed collector, and on a first installation it uses the current network name. The name stays fixed, because ActivityWatch starts new buckets whenever the network name of the Mac changes.
 
 ## Check
 

@@ -6,9 +6,11 @@ public struct IdleTracker: Sendable {
     public let timeout: Double
     public let pollInterval: Double
 
-    private var away = false
+    /// Nil until the first observation.
+    private var away: Bool?
     private var awaySince: Stamp?
     private var presentSince: Stamp?
+    private var lockedSeen: Stamp?
 
     public init(timeout: Double = 180, pollInterval: Double = 5) {
         self.timeout = timeout
@@ -16,20 +18,32 @@ public struct IdleTracker: Sendable {
     }
 
     public mutating func observe(idleSeconds: Double, locked: Bool, at now: Stamp) -> [Heartbeat] {
+        if locked { lockedSeen = now }
+        let shouldBeAway = locked || idleSeconds >= timeout
+
+        // Nothing is known about the time before the start, so nothing is backdated.
+        guard let wasAway = away else {
+            away = shouldBeAway
+            if shouldBeAway { awaySince = now } else { presentSince = now }
+            return [ping(afk: shouldBeAway, at: now)]
+        }
+
         var lastInput = now.adding(seconds: -idleSeconds)
         // An event must not start before the present period it belongs to.
         if let presentSince { lastInput = max(lastInput, presentSince.adding(ms: 1)) }
 
-        if away, !locked, idleSeconds < timeout {
-            // Unlocking without typing leaves the last input before the lock.
-            let end = awaySince.map { lastInput <= $0 ? now : lastInput } ?? lastInput
+        if wasAway, !shouldBeAway {
+            let start = awaySince ?? now
+            // Unlocking without typing leaves the last input before or on the lock screen.
+            let end = lastInput > max(start, lockedSeen ?? start) ? lastInput : now
             away = false
             awaySince = nil
             presentSince = end
-            return [ping(afk: true, at: end), ping(afk: false, at: end.adding(ms: 1))]
+            // The duration keeps a long sleep inside the away event.
+            return [awayPing(since: start, until: end), ping(afk: false, at: end.adding(ms: 1))]
         }
 
-        if !away, locked || idleSeconds >= timeout {
+        if !wasAway, shouldBeAway {
             let causedByLock = locked && idleSeconds < timeout
             let start = causedByLock ? now : lastInput
             away = true
@@ -38,7 +52,7 @@ public struct IdleTracker: Sendable {
             return [ping(afk: false, at: start), awayPing(since: start, until: now)]
         }
 
-        if away {
+        if wasAway {
             return [awayPing(since: awaySince ?? lastInput, until: now)]
         }
         return [ping(afk: false, at: lastInput)]

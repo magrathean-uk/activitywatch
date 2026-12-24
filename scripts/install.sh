@@ -2,18 +2,40 @@
 # Installs the built programs and starts both launchd jobs.
 #
 # Usage: install.sh [hostname]
-# The name is written into every record. It stays fixed, so that a new network
-# name does not split the history into another set of buckets.
+# The name is written into every record. Without an argument the installed name
+# is kept, and a first installation takes the network name. It stays fixed, so
+# that a new network name does not split the history into another set of buckets.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-hostname=${1:-$(scutil --get LocalHostName).local}
 target=${ACTIVITYD_HOME:-$HOME/dev/tools/activityd}
 logs=$HOME/Library/Logs/activityd
 agents=$HOME/Library/LaunchAgents
 domain=gui/$(id -u)
+installed=$agents/eu.bolyki.activityd.collector.plist
+
+hostname=${1:-}
+if [[ -z $hostname && -f $installed ]]; then
+    hostname=$(plutil -extract ProgramArguments.4 raw "$installed" 2>/dev/null) || hostname=
+fi
+[[ -n $hostname ]] || hostname=$(scutil --get LocalHostName).local
 
 [[ -x build/bin/aw-server && -d "build/Activity Collector.app" ]] || { echo "error: run scripts/build.sh first" >&2; exit 1; }
+
+# The name goes into a plist and into bucket URLs. LC_ALL=C keeps the ranges to ASCII.
+(LC_ALL=C; [[ $hostname =~ ^[A-Za-z0-9._-]+$ ]]) ||
+    { echo "error: the name '$hostname' may only contain letters A-Z, digits, dots, underscores and hyphens" >&2; exit 1; }
+
+# The desktop app would use the same port and write into the same buckets.
+# Its server is matched by the app's path, so that ours is not taken for it.
+if pgrep -f '^([^ ]*/|/.*/)?(aw-qt|aw-watcher-window|aw-watcher-afk)( |$)' >/dev/null ||
+    pgrep -f 'ActivityWatch\.app/Contents/[^ ]*aw-server' >/dev/null; then
+    echo "error: the ActivityWatch desktop app is running; quit it first" >&2; exit 1
+fi
+desktop=net.activitywatch.ActivityWatch
+if launchctl print "$domain/$desktop" >/dev/null 2>&1 || [[ -e $agents/$desktop.plist ]]; then
+    echo "error: the launchd job $desktop would start the desktop app again; unload it and remove $agents/$desktop.plist" >&2; exit 1
+fi
 
 stop() {
     launchctl bootout "$domain/$1" 2>/dev/null || return 0

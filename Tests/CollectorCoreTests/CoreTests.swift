@@ -74,6 +74,53 @@ private struct Bucket {
 }
 
 @Suite struct IdleTrackerTests {
+    private func expectNoOverlap(_ bucket: Bucket) {
+        for (earlier, later) in zip(bucket.events, bucket.events.dropFirst()) {
+            #expect(earlier.end < later.start)
+        }
+    }
+
+    @Test(arguments: [(100.0, "not-afk"), (600.0, "afk")])
+    func firstObservationIsNotBackdated(idle: Double, status: String) {
+        var tracker = IdleTracker(), bucket = Bucket()
+        let first = tracker.observe(idleSeconds: idle, locked: false, at: at(1000))
+        #expect(first.map(\.timestamp) == [at(1000)])
+        #expect(first.map(\.duration) == [0])
+        bucket.apply(first)
+        // Present: new input just before the poll. Away: still no input.
+        let next = status == "afk" ? idle + 5 : 0
+        bucket.apply(tracker.observe(idleSeconds: next, locked: false, at: at(1005)))
+        #expect(bucket.events == [.init(start: at(1000), end: at(1005), data: ["status": status])])
+    }
+
+    @Test func longSleepWhileAwayStaysAway() {
+        var tracker = IdleTracker(), bucket = Bucket()
+        bucket.apply(tracker.observe(idleSeconds: 0, locked: false, at: at(0)))
+        bucket.apply(tracker.observe(idleSeconds: 200, locked: false, at: at(200)))
+        bucket.apply(tracker.observe(idleSeconds: 2, locked: false, at: at(10_800)))
+        expectNoOverlap(bucket)
+        #expect(bucket.events == [
+            .init(start: at(0), end: at(0).adding(ms: 1), data: ["status": "not-afk"]),
+            .init(start: at(0).adding(ms: 2), end: at(10_798), data: ["status": "afk"]),
+            .init(start: at(10_798).adding(ms: 1), end: at(10_798).adding(ms: 1), data: ["status": "not-afk"]),
+        ])
+    }
+
+    @Test func inputOnTheLockScreenIsNotPresence() {
+        var tracker = IdleTracker(), bucket = Bucket()
+        bucket.apply(tracker.observe(idleSeconds: 0, locked: false, at: at(0)))
+        bucket.apply(tracker.observe(idleSeconds: 2, locked: true, at: at(5)))
+        bucket.apply(tracker.observe(idleSeconds: 1, locked: true, at: at(100)))
+        // The last input, at 99 s, was on the lock screen.
+        bucket.apply(tracker.observe(idleSeconds: 6, locked: false, at: at(105)))
+        expectNoOverlap(bucket)
+        #expect(bucket.events == [
+            .init(start: at(0), end: at(5), data: ["status": "not-afk"]),
+            .init(start: at(5).adding(ms: 1), end: at(105), data: ["status": "afk"]),
+            .init(start: at(105).adding(ms: 1), end: at(105).adding(ms: 1), data: ["status": "not-afk"]),
+        ])
+    }
+
     @Test func awayStartsAtTheLastInput() {
         var tracker = IdleTracker(), bucket = Bucket()
         for second in stride(from: 0.0, through: 60, by: 5) {
@@ -113,12 +160,12 @@ private struct Bucket {
 
 @Suite struct WindowDataTests {
     @Test func privateWindowsLeaveNoTrace() {
-        #expect(WindowData.browser("Google Chrome", windowTitle: "secret", tab: .privateWindow) == ["app": "", "title": ""])
-        #expect(WindowData.browser("Google Chrome", windowTitle: "secret", tab: .unknown) == ["app": "Google Chrome", "title": ""])
+        #expect(WindowData.browser("Google Chrome", tab: .privateWindow) == ["app": "", "title": ""])
+        #expect(WindowData.browser("Google Chrome", tab: .unknown) == ["app": "Google Chrome", "title": ""])
     }
     @Test func pagesCarryTheirAddress() {
-        #expect(WindowData.browser("Google Chrome", windowTitle: "w", tab: .page(title: "b", url: "https://example.com/")) == chrome)
-        #expect(WindowData.browser("Google Chrome", windowTitle: "w", tab: .page(title: "", url: nil)) == ["app": "Google Chrome", "title": "w"])
+        #expect(WindowData.browser("Google Chrome", tab: .page(title: "b", url: "https://example.com/")) == chrome)
+        #expect(WindowData.browser("Google Chrome", tab: .page(title: "", url: nil)) == ["app": "Google Chrome", "title": ""])
     }
 }
 
