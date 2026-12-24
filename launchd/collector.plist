@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key><string>eu.bolyki.activityd.collector</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>@TARGET@/Activity Collector.app/Contents/MacOS/collector</string>
+        <string>--server</string><string>http://127.0.0.1:5600</string>
+        <string>--hostname</string><string>@HOSTNAME@</string>
+    </array>
+    <key>AssociatedBundleIdentifiers</key><string>eu.bolyki.activityd.collector</string>
+    <key>LimitLoadToSessionType</key><string>Aqua</string>
+    <key>RunAtLoad</key><true/>
+    <key>KeepAlive</key><true/>
+    <key>ThrottleInterval</key><integer>10</integer>
+    <key>StandardOutPath</key><string>/dev/null</string>
+    <key>StandardErrorPath</key><string>@LOGS@/collector.log</string>
+</dict>
+</plist>
