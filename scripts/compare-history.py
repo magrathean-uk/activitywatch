@@ -4,8 +4,10 @@
 Usage: compare-history.py <peewee-sqlite.v2.db> <sqlite.db>
 
 Compares start, duration and data of each event, bucket by bucket. Events that
-exist only in the new database are reported but are no error, because the new
-server keeps recording. The exit status is 1 when anything old is missing.
+exist only in the new database are reported but are no error, because the new server
+keeps recording. It may also have extended the last event of a bucket, so an
+event with the same start and data and a longer duration counts as present.
+The exit status is 1 when anything old is missing.
 """
 import collections
 import datetime
@@ -50,9 +52,13 @@ def main():
         before = collections.Counter(old_events(old, key))
         after = collections.Counter(new_events(new, new_buckets[name]))
         missing, extra = before - after, after - before
+        longest = {(start, data): duration for start, duration, data in sorted(extra)}
+        extended = [e for e in missing if longest.get((e[0], e[2]), 0) > e[1]]
+        for event in extended:
+            del missing[event]
         total += before.total()
         lost += missing.total()
-        print(f"{name}: {before.total()} old, {missing.total()} missing, {extra.total()} only in new")
+        print(f"{name}: {before.total()} old, {missing.total()} missing, {len(extended)} extended, {extra.total()} only in new")
         for event in list(missing)[:3]:
             print("   missing:", event[0], event[1], event[2][:60])
     print(f"{total} old events, {lost} missing")
