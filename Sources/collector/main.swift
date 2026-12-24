@@ -27,10 +27,9 @@ final class Collector {
     }
 
     func start() {
-        // Shows the system's question once. App names are recorded meanwhile.
-        let prompt = "AXTrustedCheckOptionPrompt" as CFString
-        trusted = AXIsProcessTrustedWithOptions([prompt: true] as CFDictionary)
-        log("started, accessibility \(trusted ? "granted" : "missing: window titles stay empty until it is granted")")
+        // The permission is optional, so its absence never opens a dialog.
+        trusted = AXIsProcessTrusted()
+        log("started, window titles outside Chrome are \(trusted ? "recorded" : "off: no permission")")
 
         NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
@@ -71,7 +70,7 @@ final class Collector {
         let now = AXIsProcessTrusted()
         if now != trusted {
             trusted = now
-            log("accessibility \(now ? "granted" : "was taken away: window titles stay empty")")
+            log("window titles outside Chrome are now \(now ? "recorded" : "off: permission was taken away")")
         }
     }
 
