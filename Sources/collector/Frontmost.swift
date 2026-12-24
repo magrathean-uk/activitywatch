@@ -18,14 +18,9 @@ import ScriptingBridge
 extension SBObject: ChromeTab, ChromeWindow {}
 extension SBApplication: ChromeApplication {}
 
-/// Reads the app in front, its window title and, for Chrome, the front tab.
+/// Reads the app in front, its window title and, for Chrome and its relatives, the front tab.
 @MainActor
 final class Frontmost {
-    /// Browsers that answer Chrome's scripting interface and report private windows.
-    private static let chromeFamily: Set<String> = [
-        "com.google.Chrome", "com.google.Chrome.beta", "com.google.Chrome.dev", "com.google.Chrome.canary",
-        "org.chromium.Chromium", "com.brave.Browser", "com.microsoft.edgemac", "com.vivaldi.Vivaldi",
-    ]
     /// A frozen app must not freeze the collector.
     private static let replyLimit: Float = 1
 
@@ -34,11 +29,9 @@ final class Frontmost {
     func read() -> [String: String]? {
         guard let app = NSWorkspace.shared.frontmostApplication, !app.isTerminated else { return nil }
         let name = app.localizedName ?? app.bundleIdentifier ?? ""
-        // A browser's Accessibility title could belong to a private window, so it is not read.
-        guard let bundle = app.bundleIdentifier, Self.chromeFamily.contains(bundle) else {
-            return WindowData.app(name, title: windowTitle(of: app))
-        }
-        return WindowData.browser(name, tab: chromeTab(app, bundle: bundle))
+        return WindowData.front(name, bundle: app.bundleIdentifier,
+                                tab: { chromeTab(app, bundle: $0) },
+                                title: { windowTitle(of: app) })
     }
 
     private func windowTitle(of app: NSRunningApplication) -> String {

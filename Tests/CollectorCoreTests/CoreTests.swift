@@ -156,6 +156,33 @@ private struct Bucket {
         #expect(bucket.events.last?.data["status"] == "afk")
         #expect(bucket.events.last?.end == at(7200))
     }
+
+    @Test func clockMovedBackStartsAgain() {
+        var tracker = IdleTracker(), bucket = Bucket()
+        for second in stride(from: 3600.0, through: 3660, by: 5) {
+            bucket.apply(tracker.observe(idleSeconds: 0, locked: false, at: at(second)))
+        }
+        // The clock now reads an hour less: typing, then away.
+        for second in stride(from: 65.0, through: 600, by: 5) {
+            bucket.apply(tracker.observe(idleSeconds: 0, locked: false, at: at(second)))
+        }
+        for second in stride(from: 605.0, through: 1200, by: 5) {
+            bucket.apply(tracker.observe(idleSeconds: second - 600, locked: false, at: at(second)))
+        }
+        #expect(Array(bucket.events.dropFirst()) == [
+            .init(start: at(65), end: at(600), data: ["status": "not-afk"]),
+            .init(start: at(600).adding(ms: 1), end: at(1200), data: ["status": "afk"]),
+        ])
+    }
+
+    @Test func clockMovedBackWithinOnePollKeepsTheState() {
+        var tracker = IdleTracker()
+        _ = tracker.observe(idleSeconds: 0, locked: false, at: at(100))
+        _ = tracker.observe(idleSeconds: 200, locked: false, at: at(300))
+        // Still away: only the away event is extended, nothing starts anew.
+        let beats = tracker.observe(idleSeconds: 200, locked: false, at: at(295))
+        #expect(beats.map(\.timestamp) == [at(100).adding(ms: 2)])
+    }
 }
 
 @Suite struct WindowDataTests {
@@ -166,6 +193,44 @@ private struct Bucket {
     @Test func pagesCarryTheirAddress() {
         #expect(WindowData.browser("Google Chrome", tab: .page(title: "b", url: "https://example.com/")) == chrome)
         #expect(WindowData.browser("Google Chrome", tab: .page(title: "", url: nil)) == ["app": "Google Chrome", "title": ""])
+    }
+
+    /// Safari and Firefox do not say whether a window is private, so their
+    /// title is not read, even when the permission for titles exists.
+    @Test(arguments: [
+        "com.apple.Safari", "com.apple.SafariTechnologyPreview", "org.mozilla.firefox",
+        "org.mozilla.firefoxdeveloperedition", "org.mozilla.nightly", "org.torproject.torbrowser",
+        "net.librewolf.librewolf", "io.gitlab.librewolf-community.librewolf",
+    ])
+    func browsersWithoutPrivateModeAreRecordedByNameOnly(bundle: String) {
+        var read = false
+        let data = WindowData.front("Browser", bundle: bundle,
+                                    tab: { _ in read = true; return .page(title: "secret", url: nil) },
+                                    title: { read = true; return "secret" })
+        #expect(data == ["app": "Browser", "title": ""])
+        #expect(!read)
+    }
+
+    @Test(arguments: [
+        "com.google.Chrome", "com.google.Chrome.beta", "com.google.Chrome.dev", "com.google.Chrome.canary",
+        "org.chromium.Chromium", "com.vivaldi.Vivaldi",
+        "com.brave.Browser", "com.brave.Browser.beta", "com.brave.Browser.dev", "com.brave.Browser.nightly",
+        "com.microsoft.edgemac", "com.microsoft.edgemac.Beta", "com.microsoft.edgemac.Dev",
+        "com.microsoft.edgemac.Canary",
+    ])
+    func chromeFamilyIsReadThroughItsTab(bundle: String) {
+        var asked: [String] = []
+        let data = WindowData.front("Browser", bundle: bundle,
+                                    tab: { asked.append($0); return .privateWindow },
+                                    title: { "secret" })
+        #expect(data == ["app": "", "title": ""])
+        #expect(asked == [bundle])
+    }
+
+    @Test(arguments: ["com.example.Editor", nil])
+    func otherAppsCarryTheirTitle(bundle: String?) {
+        let data = WindowData.front("Editor", bundle: bundle, tab: { _ in .unknown }, title: { "a" })
+        #expect(data == editor)
     }
 }
 
@@ -200,6 +265,22 @@ private actor FakeServer: Transport {
         await uploader.enqueue(beats(20..<40))
         try await settle(uploader)
         #expect(await server.stored == beats(0..<40))
+    }
+
+    @Test func fullQueueDropsTheOldest() async throws {
+        let server = FakeServer([.unavailable("down"), .unavailable("down")])
+        let uploader = Uploader(transport: server, limit: 3, firstDelay: 0.001, maximumDelay: 0.002) { _ in }
+        await uploader.enqueue(beats(0..<5))
+        try await settle(uploader)
+        #expect(await server.stored == beats(2..<5))
+    }
+
+    /// The README states this number.
+    @Test func queueHoldsFiftyThousandHeartbeats() async {
+        let server = FakeServer(Array(repeating: .unavailable("down"), count: 100))
+        let uploader = Uploader(transport: server, firstDelay: 30) { _ in }
+        await uploader.enqueue(beats(0..<50_001))
+        #expect(await uploader.pending == 50_000)
     }
 
     @Test func missingBucketIsCreated() async throws {

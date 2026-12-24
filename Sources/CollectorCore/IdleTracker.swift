@@ -11,6 +11,7 @@ public struct IdleTracker: Sendable {
     private var awaySince: Stamp?
     private var presentSince: Stamp?
     private var lockedSeen: Stamp?
+    private var lastSeen: Stamp?
 
     public init(timeout: Double = 180, pollInterval: Double = 5) {
         self.timeout = timeout
@@ -18,6 +19,11 @@ public struct IdleTracker: Sendable {
     }
 
     public mutating func observe(idleSeconds: Double, locked: Bool, at now: Stamp) -> [Heartbeat] {
+        // The clock went back. Times from before would lie in the future, so start again.
+        if let lastSeen, lastSeen - now > pollInterval {
+            (away, awaySince, presentSince, lockedSeen) = (nil, nil, nil, nil)
+        }
+        lastSeen = now
         if locked { lockedSeen = now }
         let shouldBeAway = locked || idleSeconds >= timeout
 

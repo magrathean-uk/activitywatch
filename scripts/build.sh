@@ -11,9 +11,19 @@ if [[ $found != "$server_commit" ]]; then
     echo "error: $server_source is at $found, expected $server_commit" >&2
     exit 1
 fi
+# Ignored files, such as target/ and aw-webui/dist, do not count.
+changes=$(git --no-optional-locks -C "$server_source" status --porcelain --untracked-files=normal --ignore-submodules=none)
+if [[ $changes ]]; then
+    if [[ ${ACTIVITYD_ALLOW_LOCAL_SERVER:-} != 1 ]]; then
+        printf 'error: %s has local changes:\n%s\nSet ACTIVITYD_ALLOW_LOCAL_SERVER=1 to build them anyway.\n' "$server_source" "$changes" >&2
+        exit 1
+    fi
+    printf 'warning: building the server with local changes:\n%s\n' "$changes" >&2
+fi
 
-rm -rf build && mkdir build
-(cd "$server_source" && cargo install --locked --path aw-server --bin aw-server --root "$OLDPWD/build" --no-track --force)
+# The server embeds aw-webui/dist unless AW_WEBUI_DIR points elsewhere.
+rm -rf build && mkdir -p build/no-webui
+(cd "$server_source" && AW_WEBUI_DIR="$OLDPWD/build/no-webui" cargo install --locked --path aw-server --bin aw-server --root "$OLDPWD/build" --no-track --force)
 swift build -c release --product collector --scratch-path .build
 
 app="build/Activity Collector.app"
