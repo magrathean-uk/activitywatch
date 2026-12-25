@@ -9,6 +9,7 @@
         <string>--host</string><string>127.0.0.1</string>
         <string>--port</string><string>5600</string>
         <string>--no-legacy-import</string>
+        <string>--webpath</string><string>@TARGET@/webui</string>
     </array>
     <key>RunAtLoad</key><true/>
     <key>KeepAlive</key><true/>

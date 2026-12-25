@@ -1,6 +1,6 @@
 # activityd
 
-Records which app and window is in front, when you are away from the keyboard, and which page is open in Chrome and browsers built like it. It runs as two background jobs on macOS. There is no window, no menu bar icon and no web page. All data stays on this Mac.
+Records which app and window is in front, when you are away from the keyboard, and which page is open in Chrome and browsers built like it. It runs as two background jobs on macOS. There is no app window and no menu bar icon. The history is shown on a local [web page](#look-at-the-history). All data stays on this Mac.
 
 It replaces the ActivityWatch desktop app and keeps ActivityWatch's data format, so existing history and tools continue to work. History of the old Python server needs a [one-time import](#import-history-of-the-old-python-server).
 
@@ -16,10 +16,11 @@ First quit ActivityWatch and turn off "Start at login" in it, or remove it under
 
 ```sh
 scripts/build.sh
+scripts/webui.sh   # optional: the web page
 scripts/install.sh
 ```
 
-The build needs Rust, Xcode and a checkout of aw-server-rust. Set `ACTIVITYD_SERVER_SOURCE` if it is not in the default place. The checkout must have no changed or untracked files; ignored folders such as `target` do not count. A web UI built in `aw-webui/dist` is left out of the server. `ACTIVITYD_ALLOW_LOCAL_SERVER=1` builds local changes anyway, with a warning.
+The build needs Rust, Xcode and a checkout of aw-server-rust. Set `ACTIVITYD_SERVER_SOURCE` if it is not in the default place. The checkout must have no changed or untracked files; ignored folders such as `target` do not count. A web UI built in `aw-webui/dist` is left out of the server. `webui.sh` needs Node and builds ActivityWatch's own page from the commit pinned in it, in `~/dev/cache/builds` or `ACTIVITYD_WEBUI_SOURCE`. `ACTIVITYD_ALLOW_LOCAL_SERVER=1` builds local changes anyway, with a warning.
 
 When Chrome is first in front, macOS asks whether **Activity Collector** may control Google Chrome. Allow it. The collector reads the title and address of the front tab, and whether the window is private. It reads Chromium, Brave, Edge and Vivaldi in the same way, including the Beta, Dev, Canary and Nightly builds of these browsers and of Chrome, and macOS asks for each one separately.
 
@@ -47,6 +48,10 @@ Wait for `Successfully imported legacy database`, stop the server with Ctrl-C, a
 data="$HOME/Library/Application Support/activitywatch"
 scripts/compare-history.py "$data/aw-server/peewee-sqlite.v2.db" "$data/aw-server-rust/sqlite.db"
 ```
+
+## Look at the history
+
+Open <http://127.0.0.1:5600/> on this Mac. It is ActivityWatch's own web page, served by the server that is already running, so it needs no further process. The page can contact the outside in two ways. It asks GitHub once a day for a newer ActivityWatch, without sending any activity; that is for the desktop app, so turn it off in the page's settings. Its AI summary sends activity to OpenAI or Anthropic, but only after you enter an API key there.
 
 ## Check
 

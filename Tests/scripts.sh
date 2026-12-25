@@ -64,8 +64,16 @@ stub hostname 'echo system-name.example'
 install() { env HOME="$tmp/$1" PATH="$tmp/stubs:/usr/bin:/bin" LOADED="${LOADED:-}" RUNNING="${RUNNING:-}" bash "$tmp/repo/scripts/install.sh"; }
 
 check "a first installation records the host name" 0 "recording as system-name.example" install fresh
+webpath() { plutil -extract ProgramArguments json -o - "$tmp/fresh/Library/LaunchAgents/eu.bolyki.activityd.server.plist"; }
+check "the server is told where the web page is" 0 '--webpath","' webpath
+check "an installation without a web page works" 1 "No such file" ls "$tmp/fresh/dev/tools/activityd/webui"
+mkdir -p "$tmp/repo/build/webui" && echo page > "$tmp/repo/build/webui/index.html"
 stub hostname 'echo another-name.example'
 check "a reinstallation keeps the installed name" 0 "recording as system-name.example" install fresh
+check "a built web page is installed" 0 "page" cat "$tmp/fresh/dev/tools/activityd/webui/index.html"
+rm -rf "$tmp/repo/build/webui"
+check "installing without a built page" 0 "recording as" install fresh
+check "the installed web page stays" 0 "page" cat "$tmp/fresh/dev/tools/activityd/webui/index.html"
 
 for label in net.activitywatch.ActivityWatch net.activitywatch.aw-qt aw-tauri; do
     mkdir -p "$tmp/$label/Library/LaunchAgents"

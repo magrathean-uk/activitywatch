@@ -50,6 +50,8 @@ stop eu.bolyki.activityd.server
 mkdir -p "$target" "$logs" "$agents"
 install -m 755 build/bin/aw-server "$target/aw-server"
 rsync -a --delete "build/Activity Collector.app" "$target/"
+# The web page is optional. An installed one stays when none was built.
+if [[ -f build/webui/index.html ]]; then rsync -a --delete build/webui "$target/"; fi
 
 for job in server collector; do
     plist=$agents/eu.bolyki.activityd.$job.plist
